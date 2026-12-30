@@ -219,7 +219,7 @@ async function apiExcluirInvestimento(id){ ok(await cli().from('investimentos').
 
 const API = {
   apiConfig, apiListarConfig, apiSalvarItem, apiArquivarItem,
-  apiExcluirLancamento, apiPeriodo, apiBuscarLancamentos, apiTerceirosResumo, apiRegistrarPagamentoTerceiro, apiExcluirPagamentoTerceiro,
+  apiPeriodo, apiBuscarLancamentos, apiTerceirosResumo, apiRegistrarPagamentoTerceiro, apiExcluirPagamentoTerceiro,
   apiListarInvestimentos, apiSalvarInvestimento, apiExcluirInvestimento,
 
   async apiListar(ym){
