@@ -31,6 +31,10 @@ function dividir(total, n){
   for(let i=0;i<n;i++) out.push((b + (i<r?1:0))/100);
   return out;
 }
+const ymAdd = (ym,n) => { const [y,m]=ym.split('-').map(Number); const d=new Date(y,m-1+n,1); return d.getFullYear()+'-'+pad(d.getMonth()+1); };
+const mesesEntre = (a,b) => { const out=[]; for(let m=a; m<=b; m=ymAdd(m,1)) out.push(m); return out; };
+const r2 = x => Math.round(x*100)/100;
+const diaOpt = v => { if(v===''||v==null) return null; const n=Math.floor(+v); if(!(n>=1 && n<=31)) throw new Error('Dia deve ser entre 1 e 31'); return n; };
 const ok = res => { if(res.error) throw new Error(res.error.message || 'Erro no banco'); return res.data; };
 
 // Primeira abertura da conta: cria as listas padrão. Roda uma vez por sessão.
@@ -66,6 +70,7 @@ async function apiConfig(){
     pix: pags.filter(p=>p.tipo==='pix').map(p=>p.nome),
     cartoes: pags.filter(p=>p.tipo==='cartao').map(p=>p.nome),
     pessoas: l.pessoas.filter(p=>p.ativa).map(p=>p.nome),
+    ciclos: Object.fromEntries(pags.filter(p=>p.tipo==='cartao' && p.dia_fechamento).map(p=>[p.nome, {fechamento:p.dia_fechamento, vencimento:p.dia_vencimento}])),
     orcamento: Object.fromEntries(cats.filter(c=>c.limite!=null).map(c=>[c.nome, +c.limite])),
     grupos: Object.fromEntries(cats.map(c=>[c.nome, c.grupo]))
   };
@@ -88,6 +93,8 @@ async function apiSalvarItem(tabela, o){
   if(tabela==='pagamentos'){
     if(!TIPOS_PAG.includes(o.tipo)) throw new Error('Escolha o tipo de pagamento');
     campos.tipo = o.tipo;
+    campos.dia_fechamento = o.tipo==='cartao' ? diaOpt(o.dia_fechamento) : null;
+    campos.dia_vencimento = o.tipo==='cartao' ? diaOpt(o.dia_vencimento) : null;
   }
   let id = o.id || null;
   if(!id){
@@ -120,8 +127,9 @@ async function gerarRecorrentes(ym){
   if(!ativos.length) return;
   const jaTem = ok(await cli().from('lancamentos').select('recorrente_id').eq('mes', ym).not('recorrente_id','is',null))
     .map(x => x.recorrente_id);
-  const novos = ativos.filter(r => !jaTem.includes(r.id)).map(r => ({
-    descricao: r.nome, valor: r.valor, tipo:'saida', categoria: r.categoria, banco: r.banco,
+  const excluidos = ok(await cli().from('recorrente_excecoes').select('recorrente_id').eq('mes', ym)).map(x => x.recorrente_id);
+  const novos = ativos.filter(r => !jaTem.includes(r.id) && !excluidos.includes(r.id)).map(r => ({
+    descricao: r.nome, valor: r.valor, tipo: r.tipo || 'saida', categoria: r.categoria || (r.tipo==='entrada' ? 'Renda' : null), banco: r.banco || '',
     data: ym+'-'+pad(Math.min(r.dia, ultimoDia(ym))), mes: ym, origem:'recorrente', recorrente_id: r.id
   }));
   if(novos.length) ok(await cli().from('lancamentos').insert(novos));
@@ -133,8 +141,86 @@ async function gravar(tabela, cols, id){
   return {ok:true};
 }
 
+// Lançamentos e entradas de terceiros entre duas datas (gera os fixos dos meses envolvidos)
+async function apiPeriodo(inicio, fim){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(inicio) || !/^\d{4}-\d{2}-\d{2}$/.test(fim)) throw new Error('Período inválido');
+  await semear();
+  for(const m of mesesEntre(inicio.slice(0,7), fim.slice(0,7))) await gerarRecorrentes(m);
+  const [l,e] = await Promise.all([
+    cli().from('lancamentos').select('*').gte('data', inicio).lte('data', fim).order('data', {ascending:false}),
+    cli().from('emprestimos').select('*').gte('data', inicio).lte('data', fim).order('data', {ascending:false})
+  ]);
+  return {lancs: ok(l), emps: ok(e)};
+}
+
+// Busca em todos os meses
+async function apiBuscarLancamentos(f){
+  let q = cli().from('lancamentos').select('*').order('data', {ascending:false}).limit(300);
+  const texto = String(f.texto||'').replace(/[%_,()]/g,'').trim();
+  if(texto) q = q.ilike('descricao', '%'+texto+'%');
+  if(f.categoria) q = q.eq('categoria', f.categoria);
+  if(f.banco) q = q.eq('banco', f.banco);
+  if(f.min!==''&&f.min!=null&&f.min!==undefined) q = q.gte('valor', +f.min);
+  if(f.max!==''&&f.max!=null&&f.max!==undefined) q = q.lte('valor', +f.max);
+  return ok(await q);
+}
+
+// Quanto cada pessoa emprestou no cartão e quanto já pagou de volta
+async function apiTerceirosResumo(){
+  const [e,p] = await Promise.all([
+    cli().from('emprestimos').select('pessoa,valor'),
+    cli().from('terceiros_pagamentos').select('*').order('data', {ascending:false})
+  ]);
+  const emps = ok(e), pags = ok(p), mapa = {};
+  const pega = n => mapa[n] = mapa[n] || {pessoa:n, emprestado:0, pago:0};
+  emps.forEach(x => pega(x.pessoa).emprestado += +x.valor);
+  pags.forEach(x => pega(x.pessoa).pago += +x.valor);
+  const saldos = Object.values(mapa).map(s => ({pessoa:s.pessoa, emprestado:r2(s.emprestado), pago:r2(s.pago), falta:r2(s.emprestado - s.pago)}))
+    .sort((a,b) => b.falta - a.falta);
+  return {saldos, pagamentos: pags};
+}
+async function apiRegistrarPagamentoTerceiro(o){
+  const pessoa = String(o.pessoa||'').trim();
+  if(!pessoa) throw new Error('Informe de quem veio o pagamento');
+  const valor = valorOk(o.valor);
+  const data = o.data || new Date().toISOString().slice(0,10);
+  checarData(data);
+  ok(await cli().from('terceiros_pagamentos').insert({pessoa, valor, data, obs: o.obs || ''}));
+  return {ok:true};
+}
+async function apiExcluirPagamentoTerceiro(id){ ok(await cli().from('terceiros_pagamentos').delete().eq('id', id)); return true; }
+
+// Investimentos e reserva de emergência
+async function apiListarInvestimentos(){
+  return ok(await cli().from('investimentos').select('*').order('reserva', {ascending:false}).order('nome'));
+}
+async function apiSalvarInvestimento(o){
+  const valor = o.valor===''||o.valor==null ? 0 : r2(Math.max(0, +o.valor));
+  if(!Number.isFinite(valor)) throw new Error('Valor inválido');
+  const aporte = o.aporte===''||o.aporte==null ? null : r2(Math.max(0, +o.aporte));
+  const hojeIso = new Date().toISOString().slice(0,10);
+  if(o.reserva){
+    const meta = o.meta_meses===''||o.meta_meses==null ? 6 : Math.floor(+o.meta_meses);
+    if(!(meta>0)) throw new Error('Meta em meses deve ser maior que zero');
+    const campos = {nome:'Reserva de emergência', tipo:'Reserva', valor, aporte:null, reserva:true, meta_meses:meta, atualizado_em:hojeIso};
+    const ex = ok(await cli().from('investimentos').select('id').eq('reserva', true).limit(1));
+    if(ex.length) ok(await cli().from('investimentos').update(campos).eq('id', ex[0].id));
+    else ok(await cli().from('investimentos').insert(campos));
+    return {ok:true};
+  }
+  const nome = String(o.nome||'').trim().replace(/\s+/g,' ');
+  if(!nome) throw new Error('Escreva o nome do investimento');
+  const campos = {nome, tipo: String(o.tipo||'Outro'), valor, aporte, reserva:false, meta_meses:null, atualizado_em:hojeIso};
+  if(o.id) ok(await cli().from('investimentos').update(campos).eq('id', o.id));
+  else ok(await cli().from('investimentos').insert(campos));
+  return {ok:true};
+}
+async function apiExcluirInvestimento(id){ ok(await cli().from('investimentos').delete().eq('id', id)); return true; }
+
 const API = {
   apiConfig, apiListarConfig, apiSalvarItem, apiArquivarItem,
+  apiExcluirLancamento, apiPeriodo, apiBuscarLancamentos, apiTerceirosResumo, apiRegistrarPagamentoTerceiro, apiExcluirPagamentoTerceiro,
+  apiListarInvestimentos, apiSalvarInvestimento, apiExcluirInvestimento,
 
   async apiListar(ym){
     await gerarRecorrentes(ym);
@@ -147,15 +233,22 @@ const API = {
     const valor = valorOk(l.valor);
     if(!l.descricao || !l.descricao.trim()) throw new Error('Informe o nome');
     const base = {data: l.data, mes, descricao: l.descricao.trim(), valor, obs: l.obs || ''};
-    if(l.tipo === 'entrada')
+    if(l.tipo === 'entrada'){
+      if(l.repete && !l.id){
+        ok(await cli().from('recorrentes').insert({nome: base.descricao, tipo:'entrada', categoria:'Renda', banco:'',
+          valor, dia: +l.data.slice(8,10), inicio: l.data, fim: null}));
+        await gerarRecorrentes(mes);
+        return {recorrente: true};
+      }
       return gravar('lancamentos', Object.assign(base, {tipo:'entrada', categoria:'Renda', banco:'', origem:'manual'}), l.id);
+    }
     if(!c.pagamentos.includes(l.banco)) throw new Error('Escolha a forma de pagamento');
     if(!c.categorias.includes(l.categoria)) throw new Error('Escolha a categoria');
     const cols = Object.assign(base, {tipo:'saida', banco: l.banco, categoria: l.categoria,
       origem: l.origem || 'manual', recorrente_id: l.recorrente_id || null, parcela: l.parcela || null, grupo_id: l.grupo_id || null});
     if(l.id) return gravar('lancamentos', cols, l.id);
     if(l.repete){
-      ok(await cli().from('recorrentes').insert({nome: cols.descricao, categoria: cols.categoria, banco: cols.banco,
+      ok(await cli().from('recorrentes').insert({nome: cols.descricao, tipo:'saida', categoria: cols.categoria, banco: cols.banco,
         valor, dia: +l.data.slice(8,10), inicio: l.data, fim: null}));
       await gerarRecorrentes(mes);
       return {recorrente: true};
@@ -174,6 +267,25 @@ const API = {
   },
 
   async apiExcluir(id){ ok(await cli().from('lancamentos').delete().eq('id', id)); return true; },
+
+  // escopo: 'um' (só este), 'grupo' (todas as parcelas), 'a_partir' (este mês em diante, para repetidos)
+  async apiExcluirLancamento(id, escopo){
+    const l = ok(await cli().from('lancamentos').select('*').eq('id', id).single());
+    if(l.recorrente_id){
+      if(escopo==='a_partir'){
+        const prev = ymAdd(l.mes, -1);
+        ok(await cli().from('recorrentes').update({fim: prev+'-'+pad(ultimoDia(prev))}).eq('id', l.recorrente_id));
+        ok(await cli().from('lancamentos').delete().eq('recorrente_id', l.recorrente_id).gte('mes', l.mes));
+      } else {
+        ok(await cli().from('recorrente_excecoes').insert({recorrente_id: l.recorrente_id, mes: l.mes}));
+        ok(await cli().from('lancamentos').delete().eq('id', id));
+      }
+      return true;
+    }
+    if(escopo==='grupo' && l.grupo_id) ok(await cli().from('lancamentos').delete().eq('grupo_id', l.grupo_id));
+    else ok(await cli().from('lancamentos').delete().eq('id', id));
+    return true;
+  },
 
   async apiListarEmprestimos(ym){
     return ok(await cli().from('emprestimos').select('*').eq('mes', ym).order('data', {ascending:false}));
@@ -230,6 +342,15 @@ window.API = API;
 
 // Entrada por link no e-mail (sem senha)
 window.AUTH = {
+  async entrarSenha(email, senha){
+    const {error} = await cli().auth.signInWithPassword({email, password: senha});
+    if(error) throw error;
+  },
+  async definirSenha(senha){
+    if(!senha || senha.length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres');
+    const {error} = await cli().auth.updateUser({password: senha});
+    if(error) throw error;
+  },
   async entrar(email){
     const {error} = await cli().auth.signInWithOtp({email, options:{emailRedirectTo: location.origin + location.pathname}});
     if(error) throw error;
