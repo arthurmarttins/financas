@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
-<title>Finanças AM</title>
+<title>Finanças</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -137,7 +137,7 @@ input.txt:focus,input[type=date]:focus,input[type=number]:focus{outline:2px soli
 
 <header class="topo" id="topoBar">
   <div class="topo-in">
-    <h1>Finanças AM</h1>
+    <h1>Finanças</h1>
     <div class="mes">
       <button type="button" id="prevM" aria-label="Mês anterior">‹</button>
       <span id="mesTxt" aria-live="polite"></span>
@@ -313,6 +313,10 @@ input.txt:focus,input[type=date]:focus,input[type=number]:focus{outline:2px soli
   <h2>Por cartão</h2>
   <div class="lista" id="faturas"></div>
 
+  <h2>A pagar neste mês</h2>
+  <p class="rot" style="margin:0 0 8px" id="pagarTotal"></p>
+  <div class="lista" id="pagar"></div>
+
   <h2>Quanto falta receber</h2>
   <p class="rot" style="margin:0 0 8px">Gastos de terceiros no cartão menos o que já voltou. Quitar registra o restante de uma vez.</p>
   <div class="lista" id="terc"></div>
@@ -364,7 +368,7 @@ input.txt:focus,input[type=date]:focus,input[type=number]:focus{outline:2px soli
       </div>
       <div class="aviso" id="prevEParc"></div>
     </div>
-    <div class="acoes"><button class="btn" type="submit" id="btnEmp">Salvar gasto de terceiro</button></div>
+    <div class="acoes"><button class="btn" type="submit" id="btnEmp">Salvar gasto de terceiro</button><button class="btn2 hide" type="button" id="btnEmpCancel">Cancelar edição</button></div>
   </form>
 
   <h2>Lançados neste mês</h2>
@@ -529,7 +533,7 @@ const val = x => +x.valor||0;
 const dataCurta = iso => { const [y,m,d]=iso.split('-').map(Number); return new Date(y,m-1,d).toLocaleDateString('pt-BR',{weekday:'short',day:'numeric',month:'short'}).replace('.',''); };
 
 let cfg = {categorias:[], pagamentos:[], cartoes:[], pix:[], pessoas:[], orcamento:{}, grupos:{}, ciclos:{}, fixas:[]};
-let fatModo = 'mes', ultimaLista = [], editando = null, listaSeq = 0;
+let fatModo = 'mes', ultimaLista = [], editando = null, listaSeq = 0, empsAtuais = {}, editEmp = null;
 const addDias = (iso, n) => { const [y,m,d]=iso.split('-').map(Number); const t=new Date(y,m-1,d+n); return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate()); };
 const diasNoMes = ym => new Date(+ym.slice(0,4), +ym.slice(5,7), 0).getDate();
 const dataDe = (ym,d) => ym+'-'+pad(Math.min(d, diasNoMes(ym)));
@@ -929,6 +933,34 @@ async function renderMes(){
     : '<div class="item"><span class="muted">Nenhum gasto neste mês.</span></div>';
 }
 
+// ----- a pagar: faturas de cartão, Pix e fixos (marcar como pago) -----
+async function renderPagar(d){
+  const marcas = new Set(await G('apiListarMarcas'));
+  const itens = [];
+  cfg.cartoes.forEach(c=>{
+    const total = soma(d.lancs.filter(l=>l.tipo==='saida' && l.banco===c), val) + soma(d.emps.filter(e=>e.cartao===c), val);
+    if(total>0){ const ci = cicloDe(c, ym);
+      itens.push({chave:'f:'+c+'|'+ym, nome:'Fatura '+c, sub: ci ? 'vence '+dmy(ci.venc) : 'fatura do cartão', valor: total}); }
+  });
+  // só gastos fixos (recorrentes ou categoria marcada como fixa) que não estão no cartão; compras do dia a dia ficam de fora
+  d.lancs.filter(l=>l.tipo==='saida' && !cfg.cartoes.includes(l.banco) && (l.recorrente_id || (cfg.fixas||[]).includes(l.categoria)))
+    .forEach(l=>itens.push({chave:'l:'+l.id, nome:l.descricao||'Sem descrição', sub:'Fixo · '+dataCurta(l.data)+(l.banco?' · '+l.banco:''), valor: val(l)}));
+  const pend = itens.filter(i=>!marcas.has(i.chave));
+  $('pagarTotal').textContent = !itens.length ? '' : pend.length ? `Falta pagar ${BRL(soma(pend, i=>i.valor))}` : 'Tudo pago neste mês.';
+  $('pagar').innerHTML = itens.length ? itens.slice().sort((a,b)=>(marcas.has(a.chave)?1:0)-(marcas.has(b.chave)?1:0)).map(i=>{
+    const pg = marcas.has(i.chave);
+    return `<div class="item"><div style="min-width:0"><div class="t">${esc(i.nome)}</div><div class="s">${esc(i.sub)}</div></div>
+      <div style="display:grid;justify-items:end;gap:4px"><span class="v ${pg?'pos':''}">${BRL(i.valor)}</span>
+      <button class="acao" type="button" data-marca="${esc(i.chave)}" aria-pressed="${pg}">${pg?'Desmarcar':'Marcar como pago'}</button></div></div>`;
+  }).join('') : '<div class="item"><span class="muted">Nada a pagar neste mês.</span></div>';
+}
+document.addEventListener('click', async e=>{
+  const b = e.target.closest('[data-marca]'); if(!b) return;
+  const marcado = b.getAttribute('aria-pressed')!=='true';
+  try{ await G('apiMarcar', b.dataset.marca, marcado); renderFaturas(); }
+  catch(err){ toast('Não salvou: '+err.message, true); }
+});
+
 // ----- compromisso futuro e histórico -----
 async function renderCompromisso(){
   const meses = Array.from({length:12}, (_,i)=>addYm(ymHoje(), i));
@@ -996,8 +1028,10 @@ async function renderFaturas(){
       <div class="s" style="font-size:13px;color:var(--mut);margin-top:6px;display:flex;gap:14px"><span>Meu ${BRL(x.meu)}</span><span class="warn">Terceiro ${BRL(x.terc)}</span></div></div>`;
   }).join('') : '<div class="item"><span class="muted">Nenhum cartão com gasto neste período.</span></div>';
 
-  $('listaEmp').innerHTML = d.emps.length ? d.emps.slice().sort((a,b)=>a.data<b.data?1:-1).map(e=>`<div class="item"><div style="min-width:0"><div class="t">${esc(e.pessoa)}${e.descricao?' · '+esc(e.descricao):''}${e.parcela?` <span class="muted">(${esc(e.parcela)})</span>`:''}</div><div class="s">${esc(e.cartao)} · ${dataCurta(e.data)}</div></div><div style="display:grid;justify-items:end;gap:4px"><span class="v">${BRL(e.valor)}</span><button class="acao perigo" type="button" data-demp="${e.id}">Excluir</button></div></div>`).join('')
+  await renderPagar(d);
+  $('listaEmp').innerHTML = d.emps.length ? d.emps.slice().sort((a,b)=>a.data<b.data?1:-1).map(e=>`<div class="item"><div style="min-width:0"><div class="t">${esc(e.pessoa)}${e.descricao?' · '+esc(e.descricao):''}${e.parcela?` <span class="muted">(${esc(e.parcela)})</span>`:''}</div><div class="s">${esc(e.cartao)} · ${dataCurta(e.data)}</div></div><div style="display:grid;justify-items:end;gap:4px"><span class="v">${BRL(e.valor)}</span><div style="display:flex;gap:6px"><button class="acao" type="button" data-eemp="${e.id}">Editar</button><button class="acao perigo" type="button" data-demp="${e.id}">Excluir</button></div></div></div>`).join('')
     : '<div class="item"><span class="muted">Nenhum gasto de terceiro neste mês.</span></div>';
+  empsAtuais = Object.fromEntries(d.emps.map(x=>[x.id, x]));
   document.querySelectorAll('[data-demp]').forEach(b=>b.onclick=async()=>{
     if(!confirm('Excluir este gasto de terceiro?')) return;
     try{ await G('apiExcluirEmprestimo', b.dataset.demp); invalidar(); toast('Gasto excluído.'); renderFaturas(); }
@@ -1059,15 +1093,43 @@ $('ekMais').onclick  = ()=>{ eform.k=Math.min(eform.n,eform.k+1); previewEParc()
 $('eMais').onclick  = ()=>{ eform.n=Math.min(48,eform.n+1); previewEParc(); };
 document.querySelectorAll('#segEModo button').forEach(b=>b.onclick=()=>{ eform.modo=b.dataset.v; previewEParc(); });
 
+function comecarEdicaoEmp(x){
+  if(!x) return;
+  editEmp = x;
+  $('eData').value = x.data; $('eValor').value = valorTxt(x.valor); $('ePessoa').value = x.pessoa; $('eDesc').value = x.descricao || '';
+  eform.pag = x.cartao; renderPillsCartao();
+  $('eParc').checked = false; $('eParc').disabled = true;
+  $('btnEmp').textContent = 'Salvar alterações';
+  $('btnEmpCancel').classList.remove('hide');
+  previewEParc();
+  toast(x.parcela ? 'Editando. A parcela não muda ao editar.' : 'Editando este gasto.');
+  $('formEmp').scrollIntoView({behavior:'smooth', block:'start'});
+}
+function cancelarEdicaoEmp(){
+  editEmp = null;
+  $('formEmp').reset(); $('eData').value = hojeISO(); $('eParc').checked = false; $('eParc').disabled = false;
+  eform.pag = ''; eform.n = 2; eform.modo = 'total'; eform.k = 1;
+  $('btnEmp').textContent = 'Salvar gasto de terceiro';
+  $('btnEmpCancel').classList.add('hide');
+  renderPillsCartao(); previewEParc();
+}
+$('btnEmpCancel').onclick = cancelarEdicaoEmp;
+document.addEventListener('click', e=>{
+  const ed = e.target.closest('[data-eemp]'); if(!ed) return;
+  comecarEdicaoEmp(empsAtuais[ed.dataset.eemp]);
+});
+
 $('formEmp').addEventListener('submit', async e=>{
   e.preventDefault();
   if(!eform.pag) return toast('Escolha o cartão.', true);
   const obj = {data:$('eData').value, valor:$('eValor').value, cartao:eform.pag, pessoa:$('ePessoa').value.trim(), descricao:$('eDesc').value.trim()};
+  if(editEmp) obj.id = editEmp.id;
   if($('eParc').checked){ obj.parcelas = eform.n; obj.modoValor = eform.modo; obj.parcelaAtual = eform.k; }
   const btn = $('btnEmp'); btn.disabled=true;
   try{
     await G('apiSalvarEmprestimo', obj);
     invalidar();
+    if(obj.id) cancelarEdicaoEmp();
     $('formEmp').reset(); $('eData').value = hojeISO(); $('eParc').checked=false;
     eform.pag=''; eform.n=2; eform.modo='total'; eform.k=1; renderPillsCartao(); previewEParc();
     toast('Gasto de '+obj.pessoa+' salvo no '+obj.cartao+'.');
