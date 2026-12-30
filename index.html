@@ -657,22 +657,24 @@ function aplicarRegras(){
   $('kVal').textContent = form.k;
   marcarSeg($('segModo'), form.modo);
   $('lblValor').textContent = ent ? 'Quanto entrou' : (($('fParc').checked) ? (form.modo==='parcela'?'Valor de cada parcela':'Valor total da compra') : 'Quanto');
-  $('prevParc').textContent = textoParcelas($('fParc').checked && !ent, form.n, valorDe($('fValor').value), form.modo, form.k);
+  $('prevParc').textContent = textoParcelas($('fParc').checked && !ent, form.n, valorDe($('fValor').value), form.modo, form.k, $('fData').value);
 }
 ['fParc','fRepete'].forEach(id=>$(id).addEventListener('change', aplicarRegras));
 $('fValor').addEventListener('input', aplicarRegras);
+$('fData').addEventListener('change', aplicarRegras);
 $('nMenos').onclick = ()=>{ form.n = Math.max(2, form.n-1); form.k = Math.min(form.k, form.n); aplicarRegras(); };
 $('kMenos').onclick = ()=>{ form.k = Math.max(1, form.k-1); aplicarRegras(); };
 $('kMais').onclick  = ()=>{ form.k = Math.min(form.n, form.k+1); aplicarRegras(); };
 $('nMais').onclick  = ()=>{ form.n = Math.min(48, form.n+1); aplicarRegras(); };
 document.querySelectorAll('#segModo button').forEach(b=>b.onclick=()=>{ form.modo=b.dataset.v; aplicarRegras(); });
 
-function textoParcelas(ativo, n, vIn, modo, k){
+function textoParcelas(ativo, n, vIn, modo, k, data){
   const v = +vIn||0;
   if(!ativo || n<2 || v<=0) return '';
   const kk = Math.min(n, Math.max(1, k||1));
   const base = modo==='parcela' ? `${n} parcelas de ${BRL(v)}. Total ${BRL(Math.round(v*n*100)/100)}.` : `${n} parcelas de ${BRL(Math.floor(v/n*100)/100)}. A última ajusta os centavos.`;
-  return kk>1 ? `${base} Começa na parcela ${kk} de ${n}: vai lançar ${n-kk+1}, a partir da data informada.` : base;
+  const primeira = data ? ` 1ª parcela em ${mesCurto(addYm(data.slice(0,7),1))}.` : '';
+  return kk>1 ? `${base}${primeira} Já pagas: ${kk-1}. Vai lançar ${n-kk+1}, a partir da parcela ${kk}.` : `${base}${primeira}`;
 }
 
 function limparForm(){
@@ -1084,10 +1086,11 @@ function previewEParc(){
   $('ekVal').textContent = eform.k;
   marcarSeg($('segEModo'), eform.modo);
   $('lblEValor').textContent = ativo ? (eform.modo==='parcela'?'Valor de cada parcela':'Valor total da compra') : 'Quanto';
-  $('prevEParc').textContent = textoParcelas(ativo, eform.n, valorDe($('eValor').value), eform.modo, eform.k);
+  $('prevEParc').textContent = textoParcelas(ativo, eform.n, valorDe($('eValor').value), eform.modo, eform.k, $('eData').value);
 }
 $('eParc').addEventListener('change', previewEParc);
 $('eValor').addEventListener('input', previewEParc);
+$('eData').addEventListener('change', previewEParc);
 $('eMenos').onclick = ()=>{ eform.n=Math.max(2,eform.n-1); eform.k=Math.min(eform.k,eform.n); previewEParc(); };
 $('ekMenos').onclick = ()=>{ eform.k=Math.max(1,eform.k-1); previewEParc(); };
 $('ekMais').onclick  = ()=>{ eform.k=Math.min(eform.n,eform.k+1); previewEParc(); };
