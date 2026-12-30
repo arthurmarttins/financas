@@ -1028,7 +1028,8 @@ async function renderFaturas(){
       <div class="s" style="font-size:13px;color:var(--mut);margin-top:6px;display:flex;gap:14px"><span>Meu ${BRL(x.meu)}</span><span class="warn">Terceiro ${BRL(x.terc)}</span></div></div>`;
   }).join('') : '<div class="item"><span class="muted">Nenhum cartão com gasto neste período.</span></div>';
 
-  await renderPagar(d);
+  try{ await renderPagar(d); }
+  catch(err){ $('pagarTotal').textContent=''; $('pagar').innerHTML = '<div class="item"><span class="muted">Não consegui carregar: '+esc(err.message)+'. Confira se o schema.sql foi rodado no Supabase.</span></div>'; }
   $('listaEmp').innerHTML = d.emps.length ? d.emps.slice().sort((a,b)=>a.data<b.data?1:-1).map(e=>`<div class="item"><div style="min-width:0"><div class="t">${esc(e.pessoa)}${e.descricao?' · '+esc(e.descricao):''}${e.parcela?` <span class="muted">(${esc(e.parcela)})</span>`:''}</div><div class="s">${esc(e.cartao)} · ${dataCurta(e.data)}</div></div><div style="display:grid;justify-items:end;gap:4px"><span class="v">${BRL(e.valor)}</span><div style="display:flex;gap:6px"><button class="acao" type="button" data-eemp="${e.id}">Editar</button><button class="acao perigo" type="button" data-demp="${e.id}">Excluir</button></div></div></div>`).join('')
     : '<div class="item"><span class="muted">Nenhum gasto de terceiro neste mês.</span></div>';
   empsAtuais = Object.fromEntries(d.emps.map(x=>[x.id, x]));
