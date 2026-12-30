@@ -137,7 +137,7 @@ input.txt:focus,input[type=date]:focus,input[type=number]:focus{outline:2px soli
 
 <header class="topo" id="topoBar">
   <div class="topo-in">
-    <h1>Finanças Arthur Martins</h1>
+    <h1>Finanças AM</h1>
     <div class="mes">
       <button type="button" id="prevM" aria-label="Mês anterior">‹</button>
       <span id="mesTxt" aria-live="polite"></span>
@@ -190,7 +190,7 @@ input.txt:focus,input[type=date]:focus,input[type=number]:focus{outline:2px soli
 
     <label class="valor valor-linha" for="fValor">
       <span class="rot" id="lblValor">Quanto</span>
-      <input id="fValor" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0,00" required>
+      <input id="fValor" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" required>
     </label>
 
     <label class="l" for="fDesc">Nome</label>
@@ -607,6 +607,14 @@ function setTipo(t){
 }
 document.querySelectorAll('#segTipo button').forEach(b=>b.onclick=()=>setTipo(b.dataset.v));
 
+// Valor digitado: aceita vírgula ou ponto (iPhone manda vírgula). Retorna string com ponto.
+function valorDe(v){
+  let s = String(v==null?'':v).trim().replace(/\s/g,'');
+  if(s.includes(',')) s = s.replace(/\./g,'').replace(',', '.');
+  return s;
+}
+// Número para mostrar no campo, com vírgula
+function valorTxt(n){ if(n==null || n==='') return ''; const x=+n; return Number.isInteger(x) ? String(x) : x.toFixed(2).replace('.', ','); }
 function aplicarRegras(){
   const ent = form.tipo==='entrada';
   const pix = cfg.pix.includes(form.pag);
@@ -619,7 +627,7 @@ function aplicarRegras(){
   $('nVal').textContent = form.n;
   marcarSeg($('segModo'), form.modo);
   $('lblValor').textContent = ent ? 'Quanto entrou' : (($('fParc').checked) ? (form.modo==='parcela'?'Valor de cada parcela':'Valor total da compra') : 'Quanto');
-  $('prevParc').textContent = textoParcelas($('fParc').checked && !ent, form.n, $('fValor').value, form.modo);
+  $('prevParc').textContent = textoParcelas($('fParc').checked && !ent, form.n, valorDe($('fValor').value), form.modo);
 }
 ['fParc','fRepete'].forEach(id=>$(id).addEventListener('change', aplicarRegras));
 $('fValor').addEventListener('input', aplicarRegras);
@@ -700,7 +708,7 @@ $('btnLer').onclick = async ()=>{
     const falta = [];
     if(r.data) $('fData').value = r.data; else { $('fData').value = hojeISO(); falta.push('fData'); }
     if(r.descricao) $('fDesc').value = r.descricao; else falta.push('fDesc');
-    if(r.valor!=null) $('fValor').value = r.valor; else falta.push('fValor');
+    if(r.valor!=null) $('fValor').value = valorTxt(r.valor); else falta.push('fValor');
     if(form.tipo!=='entrada'){
       if(r.banco && cfg.pagamentos.includes(r.banco)) form.pag = r.banco; else falta.push('pag');
       if(r.categoria && cfg.categorias.includes(r.categoria)) form.cat = r.categoria; else falta.push('cat');
@@ -729,7 +737,7 @@ async function salvar(continuar){
   const ent = form.tipo==='entrada';
   const id = $('fId').value || null;
   let l = {id, tipo: ent?'entrada':'saida', data:$('fData').value, descricao:$('fDesc').value.trim(),
-    valor:$('fValor').value, banco: ent?'':form.pag, categoria: ent?'':form.cat, obs:$('fObs').value};
+    valor:valorDe($('fValor').value), banco: ent?'':form.pag, categoria: ent?'':form.cat, obs:$('fObs').value};
   if(id){
     const orig = todosLancs().find(x=>x.id===id);
     if(orig) l = Object.assign({}, orig, l);
@@ -1053,7 +1061,7 @@ async function renderLista(){
     const abrir = ()=>{
       const l = ls.find(x=>x.id===el.dataset.edit);
       editando = l; $('fId').value=l.id; setTipo(l.tipo==='entrada'?'entrada':'saida');
-      $('fData').value=l.data; $('fDesc').value=l.descricao; $('fValor').value=l.valor; $('fObs').value=l.obs||'';
+      $('fData').value=l.data; $('fDesc').value=l.descricao; $('fValor').value=valorTxt(l.valor); $('fObs').value=l.obs||'';
       form.pag=l.banco||''; form.cat=l.categoria||'';
       $('fParc').checked=false; $('fRepete').checked=false;
       renderPillsForm(); aplicarRegras();
@@ -1247,7 +1255,7 @@ $('btnFrase').onclick = ()=>{
   if(!texto) return toast('Digite uma frase, por exemplo: mercado 120 ontem no Nubank.', true);
   const r = interpretar(texto);
   setTipo(r.tipo);
-  $('fValor').value = r.valor!=null ? r.valor : '';
+  $('fValor').value = r.valor!=null ? valorTxt(r.valor) : '';
   $('fDesc').value = r.descricao;
   $('fData').value = r.data;
   if(r.tipo!=='entrada'){ if(r.banco) form.pag = r.banco; if(r.categoria) form.cat = r.categoria; }
