@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
-<title>Finanças</title>
+<title>Finanças AM</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -137,7 +137,7 @@ input.txt:focus,input[type=date]:focus,input[type=number]:focus{outline:2px soli
 
 <header class="topo" id="topoBar">
   <div class="topo-in">
-    <h1>Finanças</h1>
+    <h1>Finanças AM</h1>
     <div class="mes">
       <button type="button" id="prevM" aria-label="Mês anterior">‹</button>
       <span id="mesTxt" aria-live="polite"></span>
@@ -537,11 +537,12 @@ const ymUltimo = ym => dataDe(ym, 31);
 const dmy = iso => { const [y,m,d]=iso.split('-'); return d+'/'+m; };
 const normaliza = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const r2 = x => Math.round(x*100)/100;
+// Fatura que vence no mês ym (mesma regra do mesPag): o fechamento cai no mês anterior se o vencimento vem antes do fechamento
 const cicloDe = (card, ym) => {
   const c = cfg.ciclos[card]; if(!c) return null;
-  const fechPrev = dataDe(addYm(ym,-1), c.fechamento);
-  const vencYm = c.vencimento <= c.fechamento ? addYm(ym,1) : ym;
-  return {ini: addDias(fechPrev,1), fim: dataDe(ym, c.fechamento), venc: dataDe(vencYm, c.vencimento)};
+  const cm = c.vencimento <= c.fechamento ? addYm(ym,-1) : ym;
+  const fechAnt = dataDe(addYm(cm,-1), c.fechamento);
+  return {ini: addDias(fechAnt,1), fim: dataDe(cm, c.fechamento), venc: dataDe(ym, c.vencimento)};
 };
 // Mês em que a compra sai do bolso: no cartão, o mês vencimento da fatura; no resto, o próprio mês
 const mesPag = (l, emp) => {
@@ -974,7 +975,7 @@ async function renderFaturas(){
       return {c, meu, terc, total: meu+terc, info};
     });
   } else {
-    const per = await G('apiPeriodo', addYm(ym,-1)+'-01', ymUltimo(ym));
+    const per = await G('apiPeriodo', addYm(ym,-2)+'-01', ymUltimo(ym));
     linhas = cfg.cartoes.map(c=>{
       const ci = cicloDe(c, ym);
       if(!ci) return {c, meu:0, terc:0, total:0, info:'sem dia de fechamento: cadastre em Ajustes', semCiclo:true};
