@@ -262,7 +262,7 @@ const API = {
       const grupo = crypto.randomUUID();
       const k = Math.min(n, Math.max(1, Math.floor(+l.parcelaAtual || 1)));
       const vals = l.modoValor === 'parcela' ? Array(n).fill(valor) : dividir(valor, n);
-      const linhas = vals.map((v,i) => ({v,i})).filter(x => x.i >= k-1).map(({v,i}) => { const d = addMeses(l.data, i-(k-1));
+      const linhas = vals.map((v,i) => ({v,i})).filter(x => x.i >= k-1).map(({v,i}) => { const d = addMeses(l.data, i+1); // 1ª parcela no mês seguinte à compra
         return Object.assign({}, cols, {valor: v, data: d, mes: d.slice(0,7), parcela: (i+1)+'/'+n, grupo_id: grupo, recorrente_id: null}); });
       ok(await cli().from('lancamentos').insert(linhas));
       return {parcelas: n-k+1};
@@ -310,7 +310,7 @@ const API = {
       const grupo = crypto.randomUUID();
       const k = Math.min(n, Math.max(1, Math.floor(+e.parcelaAtual || 1)));
       const vals = e.modoValor === 'parcela' ? Array(n).fill(valor) : dividir(valor, n);
-      const linhas = vals.map((v,i) => ({v,i})).filter(x => x.i >= k-1).map(({v,i}) => { const d = addMeses(e.data, i-(k-1));
+      const linhas = vals.map((v,i) => ({v,i})).filter(x => x.i >= k-1).map(({v,i}) => { const d = addMeses(e.data, i+1); // 1ª parcela no mês seguinte à compra
         return Object.assign({}, base, {valor: v, data: d, mes: d.slice(0,7), parcela: (i+1)+'/'+n, grupo_id: grupo}); });
       ok(await cli().from('emprestimos').insert(linhas));
       return {parcelas: n-k+1};
