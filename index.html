@@ -394,6 +394,7 @@ input.txt:focus,input[type=date]:focus,input[type=number]:focus{outline:2px soli
 <script src="api.js"></script>
 <script>
 const $ = id => document.getElementById(id);
+const LEITURA_IA = !(window.APP_CONFIG && window.APP_CONFIG.LEITURA_IA===false);
 const pad = n => String(n).padStart(2,'0');
 const BRL = v => (v<0?'-':'')+'R$ '+Math.abs(+v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const hojeISO = () => { const d=new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); };
@@ -528,7 +529,9 @@ function sugerirPeloNome(){
 $('fDesc').addEventListener('change', sugerirPeloNome);
 
 // ----- print -----
+if(!LEITURA_IA){ $('drop').classList.add('hide'); }
 async function receberImagem(f){
+  if(!LEITURA_IA) return;
   if(!f || !f.type.startsWith('image/')) return toast('Escolha um arquivo de imagem.', true);
   const {b64, mime, url} = await reduzir(f);
   imgB64=b64; imgMime=mime;
