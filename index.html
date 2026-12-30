@@ -137,7 +137,7 @@ input.txt:focus,input[type=date]:focus,input[type=number]:focus{outline:2px soli
 
 <header class="topo" id="topoBar">
   <div class="topo-in">
-    <h1>Finanças</h1>
+    <h1>Finanças AM</h1>
     <div class="mes">
       <button type="button" id="prevM" aria-label="Mês anterior">‹</button>
       <span id="mesTxt" aria-live="polite"></span>
@@ -882,7 +882,8 @@ async function renderMes(){
   const fixaLim = comLim.filter(x=>fixasCfg.includes(x.c)).sort((x,y)=>pctOrc(y)-pctOrc(x));
   const naoFixaSem = semLim.filter(x=>!fixasCfg.includes(x.c));
   const fixaSem = semLim.filter(x=>fixasCfg.includes(x.c));
-  const orcItens = [...naoFixa, ...naoFixaSem, ...fixaLim, ...fixaSem];
+  // categorias fixas (ex.: Aluguel, Assinaturas) ficam fora do orçamento: já aparecem no card Fixos
+  const orcItens = [...naoFixa, ...naoFixaSem];
   $('orc').innerHTML = !orcItens.length ? '<div class="item"><span class="muted">Nenhum limite definido. Defina em Ajustes.</span></div>' : orcItens.map(({c,g,o})=>{
     if(o==null) return `<div class="item" style="display:block"><div style="display:flex;justify-content:space-between;gap:12px"><span class="t">${esc(c)}</span><span class="v">${BRL(g)} <span class="muted">sem limite</span></span></div></div>`;
     const max = Math.max(g,o), w = max? (g/max*100):0, tick = max? (o/max*100):0;
