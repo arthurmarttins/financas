@@ -304,6 +304,7 @@ const API = {
     const pessoa = String(e.pessoa).trim();
     if(!c.pessoas.includes(pessoa)) await apiSalvarItem('pessoas', {nome: pessoa});
     const base = {data: e.data, mes, cartao: e.cartao, pessoa, descricao: e.descricao || '', valor};
+    if(e.id) return gravar('emprestimos', base, e.id); // edição: muda só esta linha
     const n = Math.floor(+e.parcelas || 0);
     if(n > 1){
       const grupo = crypto.randomUUID();
@@ -318,6 +319,14 @@ const API = {
   },
 
   async apiExcluirEmprestimo(id){ ok(await cli().from('emprestimos').delete().eq('id', id)); return true; },
+
+  async apiListarMarcas(){ return ok(await cli().from('marcas').select('chave')).map(x => x.chave); },
+
+  async apiMarcar(chave, marcado){
+    if(marcado){ const {error} = await cli().from('marcas').insert({chave}); if(error && error.code !== '23505') throw error; }
+    else ok(await cli().from('marcas').delete().eq('chave', chave));
+    return true;
+  },
 
   async apiListarRecorrentes(){ return ok(await cli().from('recorrentes').select('*').order('nome')); },
 
