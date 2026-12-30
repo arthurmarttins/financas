@@ -42,7 +42,7 @@ let semeando = null;
 function semear(){
   if(!semeando) semeando = (async()=>{
     const c = ok(await cli().from('categorias').select('id').limit(1));
-    if(!c.length) ok(await cli().from('categorias').insert(PADRAO_CATEGORIAS.map((x,i)=>({nome:x[0], grupo:x[1], limite:x[2], ordem:i+1}))));
+    if(!c.length) ok(await cli().from('categorias').insert(PADRAO_CATEGORIAS.map((x,i)=>({nome:x[0], grupo:x[1], limite:x[2], ordem:i+1, fixa: x[0]==='Aluguel'||x[0]==='Assinaturas'}))));
     const p = ok(await cli().from('pagamentos').select('id').limit(1));
     if(!p.length) ok(await cli().from('pagamentos').insert(PADRAO_PAGAMENTOS.map((x,i)=>({nome:x[0], tipo:x[1], ordem:i+1}))));
   })().catch(err=>{ semeando = null; throw err; });
@@ -72,7 +72,8 @@ async function apiConfig(){
     pessoas: l.pessoas.filter(p=>p.ativa).map(p=>p.nome),
     ciclos: Object.fromEntries(pags.filter(p=>p.tipo==='cartao' && p.dia_fechamento).map(p=>[p.nome, {fechamento:p.dia_fechamento, vencimento:p.dia_vencimento}])),
     orcamento: Object.fromEntries(cats.filter(c=>c.limite!=null).map(c=>[c.nome, +c.limite])),
-    grupos: Object.fromEntries(cats.map(c=>[c.nome, c.grupo]))
+    grupos: Object.fromEntries(cats.map(c=>[c.nome, c.grupo])),
+    fixas: cats.filter(c=>c.fixa).map(c=>c.nome)
   };
 }
 
@@ -89,6 +90,7 @@ async function apiSalvarItem(tabela, o){
     if(!GRUPOS.includes(o.grupo)) throw new Error('Escolha em que grupo a categoria entra');
     campos.grupo = o.grupo;
     campos.limite = (o.limite===''||o.limite==null) ? null : valorOk(o.limite);
+    campos.fixa = !!o.fixa;
   }
   if(tabela==='pagamentos'){
     if(!TIPOS_PAG.includes(o.tipo)) throw new Error('Escolha o tipo de pagamento');
