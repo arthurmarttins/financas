@@ -24,7 +24,8 @@ const ultimoDia = ym => { const [y,m] = ym.split('-').map(Number); return new Da
 const addMeses = (data, n) => { const [y,m,d] = data.split('-').map(Number); const t = new Date(y,m-1+n,1);
   const last = new Date(t.getFullYear(), t.getMonth()+1, 0).getDate();
   return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(Math.min(d,last)); };
-const valorOk = v => { const n = Math.round(Math.abs(+v)*100)/100; if(!(n>0)) throw new Error('Valor inválido'); return n; };
+const numBR = v => { if(v==null) return NaN; let s=String(v).trim().replace(/\s/g,''); if(s==='') return NaN; if(s.includes(',')) s=s.replace(/\./g,'').replace(',', '.'); return Number(s); };
+const valorOk = v => { const n = Math.round(Math.abs(numBR(v))*100)/100; if(!(n>0)) throw new Error('Valor inválido'); return n; };
 const checarData = d => { if(!/^\d{4}-\d{2}-\d{2}$/.test(d||'')) throw new Error('Data inválida'); return d.slice(0,7); };
 function dividir(total, n){
   const c = Math.round(total*100), b = Math.floor(c/n), r = c - b*n, out = [];
@@ -162,8 +163,8 @@ async function apiBuscarLancamentos(f){
   if(texto) q = q.ilike('descricao', '%'+texto+'%');
   if(f.categoria) q = q.eq('categoria', f.categoria);
   if(f.banco) q = q.eq('banco', f.banco);
-  if(f.min!==''&&f.min!=null&&f.min!==undefined) q = q.gte('valor', +f.min);
-  if(f.max!==''&&f.max!=null&&f.max!==undefined) q = q.lte('valor', +f.max);
+  if(f.min!==''&&f.min!=null&&f.min!==undefined) q = q.gte('valor', numBR(f.min));
+  if(f.max!==''&&f.max!=null&&f.max!==undefined) q = q.lte('valor', numBR(f.max));
   return ok(await q);
 }
 
@@ -197,9 +198,9 @@ async function apiListarInvestimentos(){
   return ok(await cli().from('investimentos').select('*').order('reserva', {ascending:false}).order('nome'));
 }
 async function apiSalvarInvestimento(o){
-  const valor = o.valor===''||o.valor==null ? 0 : r2(Math.max(0, +o.valor));
+  const valor = o.valor===''||o.valor==null ? 0 : r2(Math.max(0, numBR(o.valor)));
   if(!Number.isFinite(valor)) throw new Error('Valor inválido');
-  const aporte = o.aporte===''||o.aporte==null ? null : r2(Math.max(0, +o.aporte));
+  const aporte = o.aporte===''||o.aporte==null ? null : r2(Math.max(0, numBR(o.aporte)));
   const hojeIso = new Date().toISOString().slice(0,10);
   if(o.reserva){
     const meta = o.meta_meses===''||o.meta_meses==null ? 6 : Math.floor(+o.meta_meses);
@@ -259,11 +260,12 @@ const API = {
     if(n > 1){
       if(c.pix.includes(l.banco)) throw new Error('Pix não é parcelado');
       const grupo = crypto.randomUUID();
+      const k = Math.min(n, Math.max(1, Math.floor(+l.parcelaAtual || 1)));
       const vals = l.modoValor === 'parcela' ? Array(n).fill(valor) : dividir(valor, n);
-      const linhas = vals.map((v,i) => { const d = addMeses(l.data, i);
+      const linhas = vals.map((v,i) => ({v,i})).filter(x => x.i >= k-1).map(({v,i}) => { const d = addMeses(l.data, i-(k-1));
         return Object.assign({}, cols, {valor: v, data: d, mes: d.slice(0,7), parcela: (i+1)+'/'+n, grupo_id: grupo, recorrente_id: null}); });
       ok(await cli().from('lancamentos').insert(linhas));
-      return {parcelas: n};
+      return {parcelas: n-k+1};
     }
     return gravar('lancamentos', cols, null);
   },
@@ -305,11 +307,12 @@ const API = {
     const n = Math.floor(+e.parcelas || 0);
     if(n > 1){
       const grupo = crypto.randomUUID();
+      const k = Math.min(n, Math.max(1, Math.floor(+e.parcelaAtual || 1)));
       const vals = e.modoValor === 'parcela' ? Array(n).fill(valor) : dividir(valor, n);
-      const linhas = vals.map((v,i) => { const d = addMeses(e.data, i);
+      const linhas = vals.map((v,i) => ({v,i})).filter(x => x.i >= k-1).map(({v,i}) => { const d = addMeses(e.data, i-(k-1));
         return Object.assign({}, base, {valor: v, data: d, mes: d.slice(0,7), parcela: (i+1)+'/'+n, grupo_id: grupo}); });
       ok(await cli().from('emprestimos').insert(linhas));
-      return {parcelas: n};
+      return {parcelas: n-k+1};
     }
     return gravar('emprestimos', base, e.id || null);
   },
