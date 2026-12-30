@@ -137,7 +137,7 @@ input.txt:focus,input[type=date]:focus,input[type=number]:focus{outline:2px soli
 
 <header class="topo" id="topoBar">
   <div class="topo-in">
-    <h1>Finanças AM</h1>
+    <h1>Finanças</h1>
     <div class="mes">
       <button type="button" id="prevM" aria-label="Mês anterior">‹</button>
       <span id="mesTxt" aria-live="polite"></span>
@@ -200,6 +200,9 @@ input.txt:focus,input[type=date]:focus,input[type=number]:focus{outline:2px soli
     <label class="l" for="fData">Data</label>
     <input type="date" id="fData" required>
 
+    <div class="campo" style="margin-top:12px">
+      <label class="check"><span>Repete todo mês</span><input type="checkbox" id="fRepete"></label>
+    </div>
     <div id="bloSai">
       <div class="campo">
         <span class="rot">Pagamento</span>
@@ -221,7 +224,6 @@ input.txt:focus,input[type=date]:focus,input[type=number]:focus{outline:2px soli
       </div>
 
       <div class="campo" style="margin-top:12px">
-        <label class="check"><span>Repete todo mês</span><input type="checkbox" id="fRepete"></label>
         <label class="check" id="linhaParc"><span>Parcelado</span><input type="checkbox" id="fParc"></label>
         <div id="bloParc" class="hide" style="padding:4px 0 8px">
           <div class="stepper">
@@ -441,6 +443,7 @@ input.txt:focus,input[type=date]:focus,input[type=number]:focus{outline:2px soli
       <div><label class="l" for="nCatLimite">Limite mensal</label>
         <input class="txt" id="nCatLimite" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Opcional"></div>
     </div>
+    <label class="l" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="nCatFixa"> Gasto fixo (sem alerta, fica no fim da lista)</label>
     <div class="acoes"><button class="btn2" type="submit">Adicionar categoria</button></div>
   </form>
 
@@ -513,7 +516,7 @@ const soma = (arr,f) => arr.reduce((s,x)=>s+f(x),0);
 const val = x => +x.valor||0;
 const dataCurta = iso => { const [y,m,d]=iso.split('-').map(Number); return new Date(y,m-1,d).toLocaleDateString('pt-BR',{weekday:'short',day:'numeric',month:'short'}).replace('.',''); };
 
-let cfg = {categorias:[], pagamentos:[], cartoes:[], pix:[], pessoas:[], orcamento:{}, grupos:{}, ciclos:{}};
+let cfg = {categorias:[], pagamentos:[], cartoes:[], pix:[], pessoas:[], orcamento:{}, grupos:{}, ciclos:{}, fixas:[]};
 let fatModo = 'mes', ultimaLista = [], editando = null, listaSeq = 0;
 const addDias = (iso, n) => { const [y,m,d]=iso.split('-').map(Number); const t=new Date(y,m-1,d+n); return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate()); };
 const diasNoMes = ym => new Date(+ym.slice(0,4), +ym.slice(5,7), 0).getDate();
@@ -759,7 +762,7 @@ async function salvar(continuar){
     const r = await G('apiSalvar', l);
     invalidar();
     const data = l.data;
-    const txt = r && r.recorrente ? 'Gasto fixo salvo. Ele entra todo mês.'
+    const txt = r && r.recorrente ? (l.tipo==='entrada' ? 'Entrada repetida salva. Ela entra todo mês.' : 'Gasto fixo salvo. Ele entra todo mês.')
       : r && r.parcelas ? `Parcelado em ${r.parcelas} vezes, salvo.`
       : 'Lançamento salvo.';
     if(continuar){
@@ -822,7 +825,7 @@ async function renderMes(){
 
   const cats={}; r.sai.forEach(l=>{const c=l.categoria||'Sem categoria';cats[c]=(cats[c]||0)+val(l)});
   const alertas=[];
-  Object.keys(cfg.orcamento).forEach(c=>{ const g=cats[c]||0, o=cfg.orcamento[c];
+  Object.keys(cfg.orcamento).filter(c=>!(cfg.fixas||[]).includes(c)).forEach(c=>{ const g=cats[c]||0, o=cfg.orcamento[c];
     if(g>o) alertas.push({cls:'r', txt:`${c} estourou em ${BRL(g-o)}.`});
     else if(g>=o*0.8) alertas.push({cls:'', txt:`${c} chegou a ${Math.round(g/o*100)}% do limite.`}); });
   if(ym===ymHoje()){
@@ -870,9 +873,18 @@ async function renderMes(){
   $('saude').innerHTML = ind.map(x=>`<div class="item"><span class="st ${x.st}" aria-label="${x.st}"></span><div style="min-width:0;flex:1"><div class="t">${esc(x.n)}</div><div class="s" style="white-space:normal">${esc(x.d)}</div></div><div class="v">${esc(x.v)}</div></div>`).join('');
   $('refSaude').textContent = 'Referências comuns em finanças pessoais, não regras fixas. Você pode ajustar o seu alvo.';
 
-  const orcItens = Object.keys(cfg.orcamento).map(c=>({c, g:cats[c]||0, o:cfg.orcamento[c]}))
-    .sort((x,y)=>(y.g/y.o)-(x.g/x.o));
+  const fixasCfg = cfg.fixas || [];
+  const pctOrc = x => x.g/x.o;
+  const comLim = Object.keys(cfg.orcamento).map(c=>({c, g:cats[c]||0, o:cfg.orcamento[c]}));
+  const semLim = cfg.categorias.filter(c=>cfg.orcamento[c]==null && (cats[c]||0)>0)
+    .map(c=>({c, g:cats[c]||0, o:null})).sort((x,y)=>x.c.localeCompare(y.c,'pt-BR'));
+  const naoFixa = comLim.filter(x=>!fixasCfg.includes(x.c)).sort((x,y)=>pctOrc(y)-pctOrc(x));
+  const fixaLim = comLim.filter(x=>fixasCfg.includes(x.c)).sort((x,y)=>pctOrc(y)-pctOrc(x));
+  const naoFixaSem = semLim.filter(x=>!fixasCfg.includes(x.c));
+  const fixaSem = semLim.filter(x=>fixasCfg.includes(x.c));
+  const orcItens = [...naoFixa, ...naoFixaSem, ...fixaLim, ...fixaSem];
   $('orc').innerHTML = !orcItens.length ? '<div class="item"><span class="muted">Nenhum limite definido. Defina em Ajustes.</span></div>' : orcItens.map(({c,g,o})=>{
+    if(o==null) return `<div class="item" style="display:block"><div style="display:flex;justify-content:space-between;gap:12px"><span class="t">${esc(c)}</span><span class="v">${BRL(g)} <span class="muted">sem limite</span></span></div></div>`;
     const max = Math.max(g,o), w = max? (g/max*100):0, tick = max? (o/max*100):0;
     const cls = g>o?'estour':(g>=o*0.8?'perto':'');
     return `<div class="item" style="display:block"><div style="display:flex;justify-content:space-between;gap:12px"><span class="t">${esc(c)}</span><span class="v ${g>o?'neg':''}">${BRL(g)} <span class="muted">de ${BRL(o)}</span></span></div>
@@ -1129,6 +1141,7 @@ async function renderAjustes(){
     nomeAcao(c.nome, c.ativa) + `<div class="campos2" style="margin-top:10px">
       <select class="txt" data-grupo aria-label="Entra em">${Object.entries(GRUPO_NOME).map(([k,n])=>`<option value="${k}" ${c.grupo===k?'selected':''}>${n}</option>`).join('')}</select>
       <input class="txt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Sem limite" value="${c.limite==null?'':c.limite}" data-limite aria-label="Limite mensal"></div>
+      <label class="l" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" data-fixa ${c.fixa?'checked':''}> Gasto fixo (sem alerta, fica no fim da lista)</label>
       <button class="acao" type="button" data-salvar style="margin-top:8px">Salvar</button>`, c.ativa)).join('')
     : '<div class="item"><span class="muted">Nenhuma categoria.</span></div>';
   $('ajPag').innerHTML = ajustes.pagamentos.length ? ajustes.pagamentos.map(p => linha('pagamentos', p.id,
@@ -1152,7 +1165,7 @@ document.addEventListener('click', async e=>{
     } else {
       const item = ajustes[tab].find(x=>x.id===id);
       const obj = {id, nome: item.nome};
-      if(tab==='categorias'){ obj.grupo = el.querySelector('[data-grupo]').value; obj.limite = el.querySelector('[data-limite]').value; }
+      if(tab==='categorias'){ obj.grupo = el.querySelector('[data-grupo]').value; obj.limite = el.querySelector('[data-limite]').value; obj.fixa = el.querySelector('[data-fixa]').checked; }
       if(tab==='pagamentos'){ obj.tipo = el.querySelector('[data-tipo]').value; obj.dia_fechamento = el.querySelector('[data-fech]')?.value; obj.dia_vencimento = el.querySelector('[data-venc]')?.value; }
       await G('apiSalvarItem', tab, obj);
     }
@@ -1163,7 +1176,7 @@ async function novoItem(tabela, obj, formEl){
   try{ await G('apiSalvarItem', tabela, obj); formEl.reset(); await recarregarCfg(); toast('Adicionado.'); }
   catch(err){ toast('Não salvou: '+err.message, true); }
 }
-$('formCat').addEventListener('submit', e=>{ e.preventDefault(); novoItem('categorias', {nome:$('nCatNome').value, grupo:$('nCatGrupo').value, limite:$('nCatLimite').value}, e.target); });
+$('formCat').addEventListener('submit', e=>{ e.preventDefault(); novoItem('categorias', {nome:$('nCatNome').value, grupo:$('nCatGrupo').value, limite:$('nCatLimite').value, fixa:$('nCatFixa').checked}, e.target); });
 $('formPag').addEventListener('submit', e=>{ e.preventDefault(); novoItem('pagamentos', {nome:$('nPagNome').value, tipo:$('nPagTipo').value, dia_fechamento:$('nPagFech').value, dia_vencimento:$('nPagVenc').value}, e.target); });
 $('formPes').addEventListener('submit', e=>{ e.preventDefault(); novoItem('pessoas', {nome:$('nPesNome').value}, e.target); });
 
