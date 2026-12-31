@@ -510,6 +510,9 @@ input.txt:focus,input[type=date]:focus,input[type=number]:focus{outline:2px soli
     <button type="button" role="tab" data-t="ajustes" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Ajustes</span></button>
   </div>
 </nav>
+<div id="modalDet" class="hide" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;display:flex;align-items:flex-end;justify-content:center">
+  <div id="modalConteudo" role="dialog" aria-modal="true" style="background:var(--surface);width:100%;max-width:640px;max-height:80vh;overflow:auto;border-radius:16px 16px 0 0;padding:8px 0 calc(16px + var(--safe-b))"></div>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
@@ -533,7 +536,7 @@ const val = x => +x.valor||0;
 const dataCurta = iso => { const [y,m,d]=iso.split('-').map(Number); return new Date(y,m-1,d).toLocaleDateString('pt-BR',{weekday:'short',day:'numeric',month:'short'}).replace('.',''); };
 
 let cfg = {categorias:[], pagamentos:[], cartoes:[], pix:[], pessoas:[], orcamento:{}, grupos:{}, ciclos:{}, fixas:[]};
-let fatModo = 'mes', ultimaLista = [], editando = null, listaSeq = 0, empsAtuais = {}, editEmp = null;
+let fatModo = 'mes', ultimaLista = [], editando = null, listaSeq = 0, empsAtuais = {}, editEmp = null, detMes = {}, detFat = {};
 const addDias = (iso, n) => { const [y,m,d]=iso.split('-').map(Number); const t=new Date(y,m-1,d+n); return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate()); };
 const diasNoMes = ym => new Date(+ym.slice(0,4), +ym.slice(5,7), 0).getDate();
 const dataDe = (ym,d) => ym+'-'+pad(Math.min(d, diasNoMes(ym)));
@@ -592,6 +595,7 @@ function irPara(t){
 }
 async function renderAtual(){
   $('mesTxt').textContent = mesCurto(ym);
+  $('modalDet').classList.add('hide');
   if(aba==='mes'){ await renderMes(); await renderCompromisso(); await renderHistorico(); }
   if(aba==='invest') await renderInvest();
   if(aba==='faturas') await renderFaturas();
@@ -855,6 +859,7 @@ async function renderMes(){
     $('comp').innerHTML = `<span class="${Math.abs(dp)<1?'muted':(dp>0?'bad':'pos')}">${txt}</span>`;
   } else $('comp').textContent = '';
 
+  detMes = {}; r.sai.forEach(l=>{const c=l.categoria||'Sem categoria'; (detMes[c]=detMes[c]||[]).push(l);});
   const cats={}; r.sai.forEach(l=>{const c=l.categoria||'Sem categoria';cats[c]=(cats[c]||0)+val(l)});
   const alertas=[];
   Object.keys(cfg.orcamento).filter(c=>!(cfg.fixas||[]).includes(c)).forEach(c=>{ const g=cats[c]||0, o=cfg.orcamento[c];
@@ -917,10 +922,10 @@ async function renderMes(){
   // categorias fixas (ex.: Aluguel, Assinaturas) ficam fora do orçamento: já aparecem no card Fixos
   const orcItens = [...naoFixa, ...naoFixaSem];
   $('orc').innerHTML = !orcItens.length ? '<div class="item"><span class="muted">Nenhum limite definido. Defina em Ajustes.</span></div>' : orcItens.map(({c,g,o})=>{
-    if(o==null) return `<div class="item" style="display:block"><div style="display:flex;justify-content:space-between;gap:12px"><span class="t">${esc(c)}</span><span class="v">${BRL(g)} <span class="muted">sem limite</span></span></div></div>`;
+    if(o==null) return `<div class="item toque" data-orc="${esc(c)}" style="display:block"><div style="display:flex;justify-content:space-between;gap:12px"><span class="t">${esc(c)}</span><span class="v">${BRL(g)} <span class="muted">sem limite</span></span></div></div>`;
     const max = Math.max(g,o), w = max? (g/max*100):0, tick = max? (o/max*100):0;
     const cls = g>o?'estour':(g>=o*0.8?'perto':'');
-    return `<div class="item" style="display:block"><div style="display:flex;justify-content:space-between;gap:12px"><span class="t">${esc(c)}</span><span class="v ${g>o?'neg':''}">${BRL(g)} <span class="muted">de ${BRL(o)}</span></span></div>
+    return `<div class="item toque" data-orc="${esc(c)}" style="display:block"><div style="display:flex;justify-content:space-between;gap:12px"><span class="t">${esc(c)}</span><span class="v ${g>o?'neg':''}">${BRL(g)} <span class="muted">de ${BRL(o)}</span></span></div>
       <div class="barra" role="img" aria-label="${esc(c)}: ${Math.round(g/o*100)}% do orçado"><i class="${cls}" style="width:${w.toFixed(1)}%"></i><b style="left:${tick.toFixed(1)}%"></b></div></div>`;
   }).join('');
 
@@ -934,6 +939,27 @@ async function renderMes(){
   $('top').innerHTML = top.length ? top.map(l=>`<div class="item"><div style="min-width:0"><div class="t">${esc(l.descricao)}${l.parcela?` <span class="muted">(${esc(l.parcela)})</span>`:''}</div><div class="s">${esc(l.banco||'')} · ${esc(l.categoria||'')}</div></div><div class="v">${BRL(val(l))}</div></div>`).join('')
     : '<div class="item"><span class="muted">Nenhum gasto neste mês.</span></div>';
 }
+
+// ----- detalhes: o que compõe um valor (orçamento e fatura) -----
+function mostrarDetalhe(titulo, itens){
+  const total = soma(itens, i=>i.valor);
+  $('modalConteudo').innerHTML = `<div class="item"><span class="t">${esc(titulo)}</span><button class="acao" type="button" data-fechar>Fechar</button></div>` +
+    (itens.length ? itens.slice().sort((a,b)=>a.data<b.data?1:-1).map(i=>`<div class="item"><div style="min-width:0"><div class="t">${esc(i.descricao||'Sem nome')}${i.parcela?` <span class="muted">(${esc(i.parcela)})</span>`:''}</div><div class="s">${dataCurta(i.data)}${i.sub?' · '+esc(i.sub):''}</div></div><div class="v">${BRL(i.valor)}</div></div>`).join('')
+      : '<div class="item"><span class="muted">Nenhuma compra aqui.</span></div>') +
+    `<div class="item"><span class="t">Total</span><span class="v">${BRL(total)}</span></div>`;
+  $('modalDet').classList.remove('hide');
+}
+document.addEventListener('click', e=>{
+  if(e.target.id==='modalDet' || e.target.closest('[data-fechar]')){ $('modalDet').classList.add('hide'); return; }
+  const o = e.target.closest('[data-orc]');
+  if(o){
+    const c = o.dataset.orc;
+    mostrarDetalhe(`${c} · ${mesCurto(ym)}`, (detMes[c]||[]).map(l=>({data:l.data, descricao:l.descricao, valor:val(l), parcela:l.parcela, sub:l.banco||''})));
+    return;
+  }
+  const t = e.target.closest('[data-fat]');
+  if(t) mostrarDetalhe(`Fatura ${t.dataset.fat} · ${mesCurto(ym)}`, detFat[t.dataset.fat]||[]);
+});
 
 // ----- a pagar: faturas de cartão, Pix e fixos (marcar como pago) -----
 async function renderPagar(d){
@@ -997,7 +1023,12 @@ async function renderHistorico(){
 $('histCat').addEventListener('change', ()=>renderHistorico());
 
 // ----- faturas -----
+function compor(meus, tercs){
+  return meus.map(l=>({data:l.data, descricao:l.descricao, valor:val(l), parcela:l.parcela, sub:'minha'}))
+    .concat(tercs.map(e=>({data:e.data, descricao:(e.pessoa||'')+(e.descricao?' · '+e.descricao:''), valor:val(e), parcela:e.parcela, sub:'terceiro'})));
+}
 async function renderFaturas(){
+  detFat = {};
   document.querySelectorAll('#segFat button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.v===fatModo));
   const d = await dadosMes(ym);
   let linhas;
@@ -1005,6 +1036,7 @@ async function renderFaturas(){
     linhas = cfg.cartoes.map(c=>{
       const meu = soma(d.lancs.filter(l=>l.tipo==='saida' && l.banco===c), val);
       const terc = soma(d.emps.filter(e=>e.cartao===c), val);
+      detFat[c] = compor(d.lancs.filter(l=>l.tipo==='saida' && l.banco===c), d.emps.filter(e=>e.cartao===c));
       const info = cfg.ciclos[c] ? `fecha dia ${cfg.ciclos[c].fechamento} · vence dia ${cfg.ciclos[c].vencimento}` : '';
       return {c, meu, terc, total: meu+terc, info};
     });
@@ -1015,6 +1047,7 @@ async function renderFaturas(){
       if(!ci) return {c, meu:0, terc:0, total:0, info:'sem dia de fechamento: cadastre em Ajustes', semCiclo:true};
       const meu = soma(per.lancs.filter(l=>l.tipo==='saida' && l.banco===c && l.data>=ci.ini && l.data<=ci.fim), val);
       const terc = soma(per.emps.filter(e=>e.cartao===c && e.data>=ci.ini && e.data<=ci.fim), val);
+      detFat[c] = compor(per.lancs.filter(l=>l.tipo==='saida' && l.banco===c && l.data>=ci.ini && l.data<=ci.fim), per.emps.filter(e=>e.cartao===c && e.data>=ci.ini && e.data<=ci.fim));
       return {c, meu, terc, total: meu+terc, info: `ciclo de ${dmy(ci.ini)} a ${dmy(ci.fim)} · vence ${dmy(ci.venc)}`};
     });
   }
@@ -1024,7 +1057,7 @@ async function renderFaturas(){
   $('subFat').textContent = tg ? `Seu gasto ${BRL(tm)} e de terceiros ${BRL(tt)}.` : 'Nenhum gasto em cartão neste período.';
   $('faturas').innerHTML = linhas.length ? linhas.map(x=>{
     const pm = x.total? x.meu/x.total*100 : 100;
-    return `<div class="item" style="display:block"><div style="display:flex;justify-content:space-between;align-items:baseline"><span class="t">${esc(x.c)}</span><span class="v" style="font-size:17px">${BRL(x.total)}</span></div>
+    return `<div class="item toque" data-fat="${esc(x.c)}" style="display:block"><div style="display:flex;justify-content:space-between;align-items:baseline"><span class="t">${esc(x.c)}</span><span class="v" style="font-size:17px">${BRL(x.total)}</span></div>
       ${x.info?`<div class="s" style="font-size:13px;color:var(--mut);margin-top:2px">${esc(x.info)}</div>`:''}
       <div class="split" style="margin-top:10px;height:10px"><i style="width:${pm.toFixed(2)}%;background:var(--ink)"></i><i style="width:${(100-pm).toFixed(2)}%;background:var(--sand)"></i></div>
       <div class="s" style="font-size:13px;color:var(--mut);margin-top:6px;display:flex;gap:14px"><span>Meu ${BRL(x.meu)}</span><span class="warn">Terceiro ${BRL(x.terc)}</span></div></div>`;
